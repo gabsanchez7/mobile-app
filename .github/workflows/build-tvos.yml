@@ -1,0 +1,52 @@
+name: Build tvOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-tvos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prebuild tvOS project
+        run: npm run prebuild:ios:tv
+
+      - name: Install CocoaPods
+        run: cd ios && pod install
+
+      - name: Build unsigned tvOS archive
+        run: |
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(xcodebuild -workspace "$WORKSPACE" -list -json | python3 -c "import sys, json; print(json.load(sys.stdin)['workspace']['schemes'][0])")
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=tvOS" \
+            -archivePath build/SeerrTV.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Payload into IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r build/SeerrTV.xcarchive/Products/Applications/*.app build/Payload/
+          cd build && zip -r Seerr-tvOS.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seerr-tvOS-IPA
+          path: build/Seerr-tvOS.ipa
